@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>App Truyện Firebase</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { background:#121212; color:white; font-family:sans-serif; max-width:700px; margin:auto; }
+        header { background:#1e1e1e; padding:15px; display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; z-index: 100; }
+        .container { padding:15px; }
+        .card { background:#1e1e1e; padding:15px; border-radius:10px; margin-bottom:10px; cursor:pointer; position: relative; border: 1px solid #333; }
+        .card:active { background: #252525; }
+        input, textarea { width:100%; padding:12px; margin-bottom:10px; border:none; border-radius:8px; background:#2c2c2c; color:white; font-size: 16px; }
+        button { border:none; padding:12px 15px; border-radius:8px; cursor:pointer; font-weight:bold; }
+        .btn { background:#27ae60; color:white; }
+        .btn-blue { background:#3498db; color:white; margin-bottom:15px; }
+        .btn-delete { background:#e74c3c; color:white; padding:6px 12px; font-size:12px; border-radius:5px; position:absolute; top:15px; right:15px; z-index: 5; }
+        #reader, #admin { display:none; }
+        .content { white-space:pre-wrap; line-height:1.8; margin-top:20px; background:#1e1e1e; padding:20px; border-radius:10px; font-size: 18px; color: #ddd; }
+        h2 { margin-bottom: 10px; }
+        /* Chặn bôi đen toàn bộ trang */
+body {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+/* Cho phép bôi đen trong ô nhập liệu để Admin còn viết được bài */
+input, textarea {
+    -webkit-user-select: text !important;
+    user-select: text !important;
+}
+
+/* Làm mờ nội dung khi thoát app hoặc chuyển tab (chống xem lén/chụp lén) */
+.blur-mode {
+    filter: blur(20px);
+    transition: 0.3s;
+}
+
+    </style>
+</head>
+<body>
+<header>
+    <!-- Bấm vào đây 1 lần để nhập mã unlock Admin -->
+    <h1 onclick="unlockAdmin()" style="cursor:pointer">📖 App Truyện</h1>
+    
+    <!-- Thêm id="adminBtn" và style="display:none" để ẩn lúc đầu -->
+    <button id="adminBtn" class="btn" onclick="showAdmin()" style="display:none">
+        + Viết Truyện
+    </button>
+</header>
+
+
+<div class="container">
+    <!-- TRANG CHỦ -->
+    <div id="home">
+        <h2>Tủ truyện</h2>
+        <div id="storyList">Đang tải...</div>
+    </div>
+
+    <!-- TRANG ĐỌC TRUYỆN -->
+    <div id="reader">
+        <button class="btn-blue" onclick="goHome()">← Trang chủ</button>
+        <h2 id="r-title"></h2>
+        <div class="content" id="r-content"></div>
+    </div>
+
+    <!-- TRANG ĐĂNG TRUYỆN -->
+    <div id="admin">
+        <button class="btn-blue" onclick="goHome()">← Hủy</button>
+        <h2>Đăng Chương Mới</h2>
+        <input type="text" id="a-name" placeholder="Tên truyện">
+        <input type="text" id="a-chap" placeholder="Tên chương">
+        <textarea id="a-content" rows="12" placeholder="Nội dung..."></textarea>
+        <button class="btn" style="width:100%" onclick="saveStory()">Đăng tải ngay</button>
+    </div>
+</div>
+
+<script type="module">
+    // 1. Báo lỗi ra màn hình
+    window.unlockAdmin = function() {
+    const pass = prompt("Nhập mã bảo mật để quản lý:");
+    if (pass === "1713873") { // Bạn có thể đổi số 2026 thành mã của riêng bạn
+        isAdminMode = true;
+        document.getElementById('adminBtn').style.display = 'block'; // Hiện nút viết bài
+        alert("Chế độ Admin đã bật!");
+        renderHome(); // Vẽ lại danh sách để hiện nút Xóa
+    } else {
+        alert("Mã sai!");
+    }
+};
+
+// Lệnh chống chụp màn hình cơ bản: Mờ trang khi mất tiêu điểm
+window.addEventListener('blur', () => document.body.classList.add('blur-mode'));
+window.addEventListener('focus', () => document.body.classList.remove('blur-mode'));
+
+    window.onerror = function(msg, url, line) {
+        alert("Lỗi: " + msg + "\nDòng: " + line);
+    };
+
+    // 2. Import Firebase
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getFirestore, collection, addDoc, getDocs, query, orderBy, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    // 3. Config (THAY THÔNG TIN CỦA BẠN VÀO ĐÂY)
+    const firebaseConfig = {
+  apiKey: "AIzaSyCHpgEfiBo5tJozMI68TjEH_iNtFA1wgqk",
+  authDomain: "apptruyen-40b76.firebaseapp.com",
+  projectId: "apptruyen-40b76",
+  storageBucket: "apptruyen-40b76.firebasestorage.app",
+  messagingSenderId: "495770222258",
+  appId: "1:495770222258:web:5b020ee6dbdd39971f13ab",
+  measurementId: "G-9HNJG2HZ7Y"
+};
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    let isAdminMode = false; // Trạng thái mặc định là người đọc
+
+window.unlockAdmin = function() {
+    const pass = prompt("Nhập mã bảo mật Admin:");
+    if (pass === "1713873") { // Bạn có thể thay 2026 bằng mật mã của bạn
+        isAdminMode = true;
+        document.getElementById('adminBtn').style.display = 'block';
+        alert("Đã mở quyền Admin!");
+        renderHome(); // Gọi lại hàm để hiện nút Xóa trên các truyện
+    } else {
+        alert("Sai mã rồi bạn ơi!");
+    }
+};
+
+// Chống copy và mờ trang khi thoát app
+window.addEventListener('blur', () => document.body.style.filter = 'blur(20px)');
+window.addEventListener('focus', () => document.body.style.filter = 'none');
+
+
+    // --- ĐIỀU HƯỚNG ---
+    window.goHome = function() {
+        document.getElementById('home').style.display = 'block';
+        document.getElementById('reader').style.display = 'none';
+        document.getElementById('admin').style.display = 'none';
+        renderHome();
+    };
+
+    window.showAdmin = function() {
+        document.getElementById('home').style.display = 'none';
+        document.getElementById('admin').style.display = 'block';
+    };
+
+    // --- HIỂN THỊ DANH SÁCH ---
+    async function renderHome() {
+    const listDiv = document.getElementById('storyList');
+    try {
+        const q = query(collection(db, "stories"), orderBy("createdAt", "desc"));
+        const querySnapshot = await getDocs(q);
+        listDiv.innerHTML = "";
+
+        if (querySnapshot.empty) {
+            listDiv.innerHTML = "Chưa có truyện nào.";
+            return;
+        }
+
+        querySnapshot.forEach((documentSnap) => {
+            const data = documentSnap.data();
+            const docId = documentSnap.id;
+
+            const card = document.createElement('div');
+            card.className = 'card';
+            
+            // 1. Vùng dành cho tất cả mọi người (Bấm vào để đọc)
+            const info = document.createElement('div');
+            info.innerHTML = `<h3>${data.name}</h3><p style="color:#aaa">${data.chap}</p>`;
+            info.onclick = () => {
+                document.getElementById('home').style.display = 'none';
+                document.getElementById('reader').style.display = 'block';
+                document.getElementById('r-title').innerText = data.name + " - " + data.chap;
+                document.getElementById('r-content').innerText = data.content;
+            };
+            card.appendChild(info);
+
+            // 2. Vùng nhận diện Admin: Chỉ vẽ nút Xóa nếu isAdminMode là true
+            if (isAdminMode === true) {
+                const delBtn = document.createElement('button');
+                delBtn.className = 'btn-delete';
+                delBtn.innerText = 'Xóa';
+                delBtn.onclick = (e) => {
+                    e.stopPropagation(); // Ngăn việc mở trình đọc khi bấm xóa
+                    confirmDelete(docId);
+                };
+                card.appendChild(delBtn);
+            }
+
+            listDiv.appendChild(card);
+        });
+    } catch (e) {
+        listDiv.innerHTML = "Lỗi kết nối dữ liệu.";
+    }
+}
+
+
+
+    // --- LƯU TRUYỆN ---
+    window.saveStory = async function() {
+        const name = document.getElementById('a-name').value;
+        const chap = document.getElementById('a-chap').value;
+        const content = document.getElementById('a-content').value;
+
+        if(!name || !chap || !content) {
+            alert("Vui lòng nhập đủ thông tin!");
+            return;
+        }
+
+        try {
+            await addDoc(collection(db, "stories"), {
+                name: name,
+                chap: chap,
+                content: content,
+                createdAt: new Date()
+            });
+            alert("Đăng thành công!");
+            document.getElementById('a-name').value = "";
+            document.getElementById('a-chap').value = "";
+            document.getElementById('a-content').value = "";
+            goHome();
+        } catch (err) {
+            alert("Lỗi: " + err.message);
+        }
+    };
+
+    // --- XÓA TRUYỆN ---
+    async function confirmDelete(id) {
+        if (confirm("Bạn có chắc muốn xóa không?")) {
+            try {
+                await deleteDoc(doc(db, "stories", id));
+                alert("Đã xóa!");
+                renderHome();
+            } catch (e) {
+                alert("Lỗi khi xóa!");
+            }
+        }
+    }
+
+    // Chạy app
+    renderHome();
+</script>
+</body>
+</html>
